@@ -981,8 +981,33 @@ a { color: inherit; text-decoration: none; }
   gap: 12px;
 }
 .color-controls input[type="color"] {
-  height: 58px;
-  padding: 5px;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  vertical-align: middle;
+  margin-left: 8px;
+  overflow: hidden;
+}
+.color-controls input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.color-controls input[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: 10px;
+}
+.color-controls input[type="color"]::-moz-color-swatch {
+  border: 0;
+  border-radius: 10px;
+}
+.color-controls input[type="color"]:focus-visible {
+  outline: 2px solid var(--start-blue-dark);
+  outline-offset: 3px;
 }
 .generation-screen {
   position: relative;
@@ -2078,3 +2103,5 @@ select.inventory-control {
 /* This explicitly requested mascot animation remains visible in reduced-motion mode. */
 .zappy-loader .generation-logo { animation-duration: 1.35s !important; animation-iteration-count: infinite !important; }
 .zappy-loader.is-dizzy .generation-logo, .zappy-loader.is-dizzy .zappy-dizzy, .zappy-loader.is-dizzy .zappy-splash { animation-duration: 1.7s !important; animation-iteration-count: 1 !important; }
+
+.automatic-site-preview{width:100%;height:720px;border:1px solid #dce2d6;border-radius:18px;background:#fff;margin-top:24px}[data-auto-message]:empty{display:none}[data-automatic-site] input{display:block;padding:14px;border:1px solid #c8d1c3;border-radius:9px;font:inherit;margin:10px 0;max-width:100%}[data-automatic-site] a{overflow-wrap:anywhere}

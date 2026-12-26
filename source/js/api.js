@@ -251,18 +251,21 @@ const AutoZapAPI = (() => {
     }
   }
 
+  let startSessionPromise = null;
   async function ensureStartSession({ force = false } = {}) {
     if (shouldUseMock()) return null;
     const saved = force ? null : readStartSessionValue();
     const savedToken = extractStartSessionToken(saved);
     if (savedToken) return savedToken;
-    const session = await createStartSession();
-    const token = extractStartSessionToken(session);
-    if (token) {
-      localStorage.setItem(SESSION_KEY, token);
-      return token;
-    }
-    return null;
+    if (startSessionPromise) return startSessionPromise;
+    startSessionPromise = (async () => {
+      const session = await createStartSession();
+      const token = extractStartSessionToken(session);
+      if (token) localStorage.setItem(SESSION_KEY, token);
+      return token || null;
+    })();
+    try { return await startSessionPromise; }
+    finally { startSessionPromise = null; }
   }
 
   function withStartSessionBody(body, token) {
@@ -293,6 +296,7 @@ const AutoZapAPI = (() => {
         if (token) headers["x-start-session"] = headers["x-start-session"] || token;
         if (method === "POST") requestBody = withStartSessionBody(requestBody, token);
         if (!token) {
+          window.clearTimeout(timeout);
           const body = { error: "start_session_missing" };
           debugApi({
             endpoint: path,
@@ -611,7 +615,11 @@ const AutoZapAPI = (() => {
   }
 
   async function createStartSession(payload = {}) {
-    const response = await apiCreateStartSession(payload);
+    let response = await apiCreateStartSession(payload);
+    // A temporary connection/server failure must not silently end image creation.
+    // Do not retry authorization or rate-limit responses and never discard a
+    // valid session to get around the provider's usage limits.
+    if (response && !response.ok && (response.status === 0 || response.status >= 500)) response = await apiCreateStartSession(payload);
     if (!response || !response.ok) return null;
     return response.data || response.raw || response.body || response;
   }
@@ -928,18 +936,35 @@ const AutoZapAPI = (() => {
       });
     }
     const requestPayload = {
-      prompt: limitPrompt(payload.prompt || buildImagePrompt(payload)),
-      storeName: limitPrompt(payload.storeName, 80),
-      description: limitPrompt(payload.description || payload.slogan || payload.focus, 220),
+      prompt: limitPrompt(payload.prompt || buildImagePrompt(payload), 6000),
+      // This request produces the pictorial layer. Full names and slogans are
+      // typeset locally; sending them here encourages the model to draw words.
+      storeName: payload.artworkOnly ? "" : limitPrompt(payload.storeName, 80),
+      description: limitPrompt(payload.artworkOnly ? payload.brandMessage : payload.description || payload.slogan || payload.focus, 220),
       style: limitPrompt(payload.style || "moderno, tecnológico, premium", 80),
       colors: Array.isArray(payload.colors) ? payload.colors.slice(0, 6) : [],
-      logo: limitPrompt(payload.logo, 80),
+      products: Array.isArray(payload.products) ? payload.products.map(value => limitPrompt(value, 100)).slice(0, 12) : [],
+      slogan: payload.artworkOnly ? "" : limitPrompt(payload.slogan, 300),
+      logoStyle: limitPrompt(payload.logoStyle, 100),
+      brandMessage: limitPrompt(payload.brandMessage, 200),
+      city: payload.artworkOnly ? "" : limitPrompt(payload.city, 100),
+      state: payload.artworkOnly ? "" : limitPrompt(payload.state, 2),
+      logo: payload.artworkOnly ? "" : limitPrompt(payload.logo, 80),
       // Mockups use the original logo as a reference; never send credentials to the client.
       referenceImageDataUrl: /^autozap-start-mockup-/.test(payload.source || "") && typeof payload.referenceImageDataUrl === "string" ? payload.referenceImageDataUrl : undefined,
       source: /^autozap-start(?:-desktop|-mockup-[a-z-]+)?$/.test(payload.source || "") ? payload.source : "autozap-start",
     };
+    if(new URLSearchParams(location.search).get("diagnostico")==="1") window.AutoZapImageRequestDiagnostic={startedAt:new Date().toISOString(),prompt:requestPayload.prompt,storeName:requestPayload.storeName,slogan:requestPayload.slogan};
     const response = await apiStartImage(requestPayload);
+    if(window.AutoZapImageRequestDiagnostic) Object.assign(window.AutoZapImageRequestDiagnostic,{finishedAt:new Date().toISOString(),status:response&&response.status,error:response&&response.error});
     if (!response || !response.ok) {
+      const imageCode = responseCode(response).toUpperCase();
+      if(response && response.status===429 && imageCode === "START_IMAGE_SESSION_LIMIT") {
+        return {...response,code:imageCode,quotaScope:"session",retryable:false,error:"Limite de imagens desta sessão atingido.",message:"Limite de imagens desta sessão atingido."};
+      }
+      if(response && response.status===429 && imageCode === "START_IMAGE_DAILY_LIMIT") {
+        return {...response,code:imageCode,quotaScope:"daily",retryable:false,error:"Limite diário de imagens da Start atingido.",message:"Limite diário de imagens da Start atingido."};
+      }
       if (response && response.aborted) {
         return {
           ...response,

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="same-origin">
+  <title>Espaço da loja · AutoZap Sites</title>
+  <link rel="icon" href="./favicon.png"><link rel="stylesheet" href="./css/store-panel.css?v=20261225">
+</head>
+<body>
+  <header class="panel-top"><a class="panel-brand" href="./desktop.html"><img src="./assets/autozap-logo-mark.png" alt="">AutoZap <span>Sites</span></a><span class="private-label">Espaço do lojista</span><button id="logout" class="text-button" hidden>Sair da conta</button></header>
+  <main>
+    <section id="panel-loading" class="access-card"><span class="eyebrow">Sua loja, em boas mãos</span><h1>Preparando seu espaço.</h1><p role="status">Conferindo seu acesso à loja…</p></section>
+    <section id="panel-access" class="access-card" hidden>
+      <span class="eyebrow">Um espaço só para o seu negócio</span><h1>Entre. A loja é sua.</h1>
+      <p>Use a conta AutoZap vinculada à loja para cuidar dos produtos, dos pedidos e da sua marca.</p>
+      <p id="access-message" class="access-message" role="status"></p>
+      <form id="panel-login"><label>E-mail<input name="email" type="email" autocomplete="username" required maxlength="254" placeholder="seu@email.com"></label><label>Senha<input name="password" type="password" autocomplete="current-password" required></label><button class="primary" type="submit">Entrar no meu espaço <span>↗</span></button></form>
+      <div id="local-access-help" class="local-help" hidden><strong>Acesso neste computador</strong><p>Abra o link no mesmo navegador em que sua loja foi criada. O login de conta estará disponível com a integração no servidor AutoZap.</p></div>
+      <p class="access-footnote">O endereço da loja continua exclusivo para seus clientes. A gestão acontece aqui.</p>
+    </section>
+    <section id="panel-dashboard" hidden></section>
+    <p id="panel-message" class="panel-message" role="status" aria-live="polite"></p>
+  </main>
+  <footer>AutoZap Sites <span>Um lugar para cuidar do que você está construindo.</span></footer>
+  <script src="./js/config.js"></script><script src="./js/store-panel.js?v=20261225"></script>
+</body></html>

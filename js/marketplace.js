@@ -13,13 +13,13 @@
       const pageSize=6;
       let cart={};
       try { const saved=JSON.parse(localStorage.getItem(KEY)); if (saved && typeof saved==='object' && !Array.isArray(saved)) cart=saved; } catch {}
-      const save=()=>{try {localStorage.setItem(KEY,JSON.stringify(cart));}catch{}};
+      const save=(preserveSelection=false)=>{try {localStorage.setItem(KEY,JSON.stringify(cart));if(!preserveSelection)localStorage.setItem('autozap_start_selection_v1',JSON.stringify(chosen().map(p=>({id:p.id,supplierId:p.supplier.id,name:p.name,description:p.description,category:p.category,image:p.image,quantity:cart[p.key]}))));}catch{}};
       const key=(s,p)=>JSON.stringify([String(s),String(p)]);
       function reconcile() {
         const next={};
         products.forEach(p=>{const n=Math.floor(Number(cart[p.key])); if(Number.isFinite(n) && n>0 && p.stock>0) next[p.key]=Math.min(n,p.stock);});
         if(JSON.stringify(cart)!==JSON.stringify(next)) notice='Carrinho atualizado conforme a disponibilidade consultada.';
-        cart=next; save();
+        cart=next; save(true);
       }
       function chosen() {return products.filter(p=>cart[p.key]>0);}
       function filtered() {
@@ -76,7 +76,7 @@
                   const cents=Math.round(Number(p.price)*100), stock=Math.floor(Number(p.stock));
                   if(!Number.isSafeInteger(cents) || cents<=0 || !Number.isSafeInteger(stock) || stock<0) return;
                   const k=key(s.id,p.id); if(next.some(p=>p.key===k)) return;
-                  next.push({key:k,id:String(p.id),supplier:s,name:String(p.name || 'Produto'),category:String(p.category || raw.category || 'Produtos'),cents,stock,image:photo(p.imageUrl || p.photo)});
+                  next.push({key:k,id:String(p.id),supplier:s,name:String(p.name || 'Produto'),description:String(raw.description||raw.shortDescription||''),category:String(p.category || raw.category || 'Produtos'),cents,stock,image:photo(p.imageUrl || p.photo)});
                 });
               } catch {partial=true;}
             }
@@ -100,7 +100,7 @@
       root.addEventListener('click',e=>{
         const b=e.target.closest('button'); if(!b || b.disabled || !root.contains(b)) return;
         if(b.hasAttribute('data-orders')) {window.AutoZapCheckout?.open({api,history:true});return;}
-        if(b.hasAttribute('data-checkout')) {window.AutoZapCheckout?.open({api,items:chosen().map(p=>({...p,quantity:cart[p.key]})),onSubmitted:()=>{cart={};save();renderCart();renderResults();}});return;}
+        if(b.hasAttribute('data-checkout')) {window.AutoZapCheckout?.open({api,items:chosen().map(p=>({...p,quantity:cart[p.key]})),onSubmitted:()=>{cart={};save(true);renderCart();renderResults();}});return;}
         if(b.hasAttribute('data-refresh')) {load(); return;}
         if(loading || error) return;
         if(b.hasAttribute('data-page')) {page=Number(b.dataset.page);renderResults();root.querySelector('[data-market-results]').scrollIntoView({block:'start',behavior:'smooth'});return;}

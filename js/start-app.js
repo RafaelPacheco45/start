@@ -8,6 +8,7 @@
   "use strict";
 
   var STORAGE_KEY = "autozap_start_platform_state_v2";
+  var LAST_COMPLETED_KEY = STORAGE_KEY + ":last-completed";
   var USAGE_KEY = "autozap_start_platform_usage_v1";
   var FREE_GENERATION_LIMIT = 1;
   var GOV_MEI_URL = "https://www.gov.br/empresas-e-negocios/pt-br/empreendedor";
@@ -73,20 +74,7 @@
   var logoStyles = ["Símbolo", "Monograma", "Nome completo", "Ícone tecnológico", "Minimalista", "Emblema"];
   var messageOptions = ["Confiança", "Tecnologia", "Preço baixo", "Exclusividade", "Rapidez", "Proximidade", "Modernidade"];
   var investmentOptions = ["Até R$ 500", "Até R$ 1.000", "Até R$ 2.500", "Até R$ 5.000", "Valor personalizado"];
-  var planConfig = [
-    {
-      id: "store", name: "Apenas o site", price: "R$ 50", badge: "Compra única",
-      description: "Seu site profissional com a identidade da sua loja.",
-      benefits: ["Sua marca, suas cores e seu logo", "Vitrine de produtos", "Site adaptado para celular", "Botão de atendimento pelo WhatsApp"],
-      cta: "Comprar site por R$ 50"
-    },
-    {
-      id: "autozap", name: "Licença AutoZap + 1 site grátis", price: "Site grátis", badge: "Incluído com a licença",
-      description: "Compre sua licença AutoZap e ganhe um site para sua loja.",
-      benefits: ["Licença para gerenciar sua loja", "1 site profissional de presente", "Identidade da sua loja aplicada ao site"],
-      cta: "Ver licenças AutoZap", highlight: true
-    }
-  ];
+
 
   var app = document.querySelector("#startApp");
   var shell = document.querySelector(".app-shell");
@@ -95,12 +83,25 @@
   var intro = document.querySelector("[data-intro]");
 
   var project = loadProject();
+  var imageBusy = false;
+  var imageFeedback = "";
+  var lastCompletedIdentity = null;
+  var introBusy = false;
+  var storageRevision = 0;
+  var assetSaveQueue = Promise.resolve();
   var assetsReady = window.AutoZapBrandStorage ? window.AutoZapBrandStorage.get(STORAGE_KEY).then(function(saved) {
     if(saved && project.identity && saved.name===project.identity.name && saved.cacheKey===project.identity.cacheKey){
       project.identity.logoPngDataUrl=saved.logoPngDataUrl || saved.imageDataUrl;
       project.identity.imageDataUrl=saved.imageDataUrl || saved.logoPngDataUrl;
+      project.identity.logoSvg=saved.logoSvg || project.identity.logoSvg;
+      project.identity.artworkVersion=saved.artworkVersion || project.identity.artworkVersion;
+      project.identity.pendingArtwork=saved.pendingArtwork || project.identity.pendingArtwork;
       project.identity.mockups=saved.mockups || project.identity.mockups;
     }
+    return window.AutoZapBrandStorage.get(LAST_COMPLETED_KEY).then(function(last){
+      lastCompletedIdentity=last || null;
+      if(!lastCompletedIdentity && project.identity && project.identity.artworkVersion && project.identity.logoPngDataUrl) return rememberLastCompleted(project.identity);
+    });
   }).catch(function(){project.apiStatus.storage="assets_unavailable";}) : Promise.resolve();
   bindLanding();
   bindBuilderDelegation();
@@ -151,23 +152,43 @@
   function loadProject() {
     try {
       var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      return Object.assign(defaultProject(), saved || {});
+      var defaults = defaultProject();
+      if(!saved || typeof saved !== "object" || Array.isArray(saved)) return defaults;
+      var restored = Object.assign({}, defaults, saved);
+      ["brand", "inventory", "apiStatus", "usage", "completed", "skipped"].forEach(function(key){
+        var value = saved[key];
+        restored[key] = Object.assign({}, defaults[key], value && typeof value === "object" && !Array.isArray(value) ? value : {});
+      });
+      ["name", "city", "uf", "style", "logoStyle", "message", "slogan"].forEach(function(key){
+        if(typeof restored.brand[key] !== "string") restored.brand[key] = defaults.brand[key];
+      });
+      restored.brand.products = Array.isArray(restored.brand.products) ? restored.brand.products.filter(function(value){return typeof value === "string";}) : [];
+      var colors = Array.isArray(restored.brand.colors) ? restored.brand.colors : [];
+      restored.brand.colors = defaults.brand.colors.map(function(fallback,index){return /^#[a-f0-9]{6}$/i.test(colors[index]) ? colors[index] : fallback;});
+      if(!Array.isArray(restored.inventory.categories)) restored.inventory.categories = [];
+      if(stateOrder.indexOf(restored.state) < 0 && ["landing","generating"].indexOf(restored.state) < 0) restored.state = "brand-name";
+      return restored;
     } catch (error) {
       return defaultProject();
     }
   }
 
   function saveProject() {
+    var revision = ++storageRevision;
     var snapshot=JSON.parse(JSON.stringify(project));
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(storageSafeProject(snapshot)));
       delete project.apiStatus.storage;
     } catch(error) { project.apiStatus.storage="local_storage_unavailable"; }
     if(window.AutoZapBrandStorage && snapshot.identity && (snapshot.identity.logoPngDataUrl || snapshot.identity.imageDataUrl)) {
-      return window.AutoZapBrandStorage.put(STORAGE_KEY,snapshot.identity).then(function(){
+      assetSaveQueue = assetSaveQueue.catch(function(){}).then(function(){
+        return window.AutoZapBrandStorage.put(STORAGE_KEY,snapshot.identity);
+      }).then(function(){
+        if(revision !== storageRevision) return;
         localStorage.setItem(STORAGE_KEY,JSON.stringify(storageSafeProject(snapshot,true)));
         delete project.apiStatus.storage;
-      }).catch(function(){project.apiStatus.storage="assets_save_failed";});
+      }).catch(function(){if(revision === storageRevision) project.apiStatus.storage="assets_save_failed";});
+      return assetSaveQueue;
     }
     return Promise.resolve();
   }
@@ -177,9 +198,11 @@
     if (snapshot.identity) {
       if(compact && window.AutoZapBrandStorage) {
         delete snapshot.identity.logoPngDataUrl;
+        delete snapshot.identity.logoSvg;
         if(Array.isArray(snapshot.identity.mockups)) snapshot.identity.mockups=snapshot.identity.mockups.map(function(m){var copy=Object.assign({},m);delete copy.imageDataUrl;return copy;});
       }
       delete snapshot.identity.imageDataUrl;
+      delete snapshot.identity.pendingArtwork;
       delete snapshot.identity.imageBase64;
       delete snapshot.identity.apiRaw;
       if (Array.isArray(snapshot.identity.mockups)) {
@@ -222,6 +245,10 @@
 
   function bindBuilderDelegation() {
     builder.addEventListener("click", function(event) {
+      var previousDownload=event.target.closest("[data-download-last-logo]");
+      if(previousDownload && lastCompletedIdentity) {event.preventDefault();window.AutoZapBrandDownload.download(lastCompletedIdentity,"logo");return;}
+      var freeSiteButton = event.target.closest("[data-create-free-site]");
+      if (freeSiteButton) { event.preventDefault(); saveProject().then(function(){ window.location.href="./automatic.html"; }); return; }
       var siteButton = event.target.closest("[data-site-checkout]");
       if(siteButton){event.preventDefault();var identity=getIdentity();window.AutoZapSiteCheckout.open({api:apiClient(),history:siteButton.dataset.siteCheckout==="history",project:{name:identity.name,slogan:identity.slogan,colors:identity.colors,imageDataUrl:identity.logoPngDataUrl||identity.imageDataUrl,city:project.brand.city,description:project.brand.message,products:project.brand.products}});return;}
       var downloadButton = event.target.closest("[data-download]");
@@ -245,9 +272,9 @@
   }
 
   function startIntro() {
+    if(introBusy) return;
+    introBusy = true;
     var resumeState = nextUnfinishedState();
-    project.state = "intro";
-    saveProject();
     shell.dataset.mode = "transition";
     intro.hidden = false;
     setTimeout(function() {
@@ -257,6 +284,7 @@
       subtitle.textContent = "Vamos construir sua loja.";
     }, 150);
     setTimeout(function() {
+      introBusy = false;
       intro.hidden = true;
       showBuilder(resumeState);
     }, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 300 : 2100);
@@ -268,8 +296,13 @@
     shell.dataset.mode = "builder";
     project.state = nextState;
     saveProject();
+    var upgradeArtwork = nextState === "presentation" && needsArtworkUpgrade() && !imageBusy && !imageQuotaScope(project.apiStatus.imageFailure);
+    if(upgradeArtwork) imageBusy = true;
     render();
     scrollBuilderToTop();
+    if(upgradeArtwork) {
+      assetsReady.then(function(){return generateVisualImage(apiClient(), true);}).finally(function(){imageBusy=false;render();});
+    }
   }
 
   function nextUnfinishedState() {
@@ -404,7 +437,7 @@
     generateIdentityReal().then(function(result) {
       apiFinished = true;
       finishedWithFallback = Boolean(result && result.fallback);
-      status.textContent = finishedWithFallback ? "API indisponivel agora. Uma versao local identificada foi preparada." : "Identidade criada pela API do AutoZap Start.";
+      status.textContent = project.identity && project.identity.imageSource === "autozap-start-image-api" ? "Logo gerada. Preparando a apresentação." : "A imagem não foi gerada. Você poderá tentar novamente na próxima tela.";
     }).catch(function() {
       apiFinished = true;
       finishedWithFallback = true;
@@ -427,18 +460,89 @@
     return header("Identidade pronta", "Sua identidade visual está pronta.", "Veja a marca aplicada em contextos diferentes. Os downloads abaixo são gratuitos.") +
       '<div class="presentation-grid"><div class="brand-board" style="--brand-primary:' + escapeAttr(identity.colors[0]) + '"><div class="generated-logo">' + escapeHtml(identity.logo) + '</div><h3>' + escapeHtml(identity.name) + '</h3><p>' + escapeHtml(identity.slogan) + '</p><div class="swatches">' + identity.colors.map(swatch).join("") + '</div><small>Tipografia sugerida: ' + escapeHtml(identity.typography) + '</small></div>' +
       '<div class="mockup-grid">' + ["Logo principal", "Perfil do Instagram", "Capa de rede social", "Cartão de visita", "Banner", "Página de loja virtual"].map(function(item) { return '<article class="mockup-card"><strong>' + item + '</strong><small>Modelo visual simulado, preparado para mockups reais.</small></article>'; }).join("") + '</div></div>' +
-      '<div class="summary-panel"><strong>Tela-resumo</strong><p>Marca: ' + escapeHtml(identity.name) + ' | Paleta: ' + identity.colors.map(escapeHtml).join(", ") + ' | Slogan: ' + escapeHtml(identity.slogan) + '</p><div class="download-actions"><button class="builder-primary" type="button" data-download="identity">Baixar identidade visual</button><button class="builder-secondary" type="button" data-download="logo">Baixar logotipo</button><button class="builder-secondary" type="button" data-download="materials">Baixar materiais</button></div></div>' +
+      '<div class="summary-panel"><strong>Tela-resumo</strong><div class="download-actions"><button class="builder-primary" type="button" data-download="identity">Baixar identidade visual</button><button class="builder-secondary" type="button" data-download="logo">Baixar logotipo</button><button class="builder-secondary" type="button" data-download="materials">Baixar materiais</button></div></div>' +
       actions("Continuar projeto", true);
+  }
+
+  function renderImageControls(identity, ready) {
+    var message = imageBusy ? "Gerando a logo. Aguarde sem fechar esta tela…" : imageFeedback || (ready ? "Você pode gerar outra versão ou usar uma imagem criada fora da Start." : "A geração anterior não entregou uma imagem de IA. A prévia abaixo é provisória.");
+    return '<section class="image-studio" aria-label="Criação da imagem da marca" aria-busy="'+imageBusy+'"><div><span class="image-studio-kicker">'+(ready?'Sua identidade':'Falta a imagem da marca')+'</span><h3>'+(ready?'Ajuste até ficar com a sua cara.':'Crie uma logo de verdade.')+'</h3><p role="status" data-image-feedback>'+escapeHtml(message)+'</p></div><div class="image-studio-actions"><button type="button" class="builder-primary" data-action="retry-logo" '+(imageBusy?'disabled':'')+'>'+(imageBusy?'Gerando…':ready?'Gerar outra logo':'Gerar logo com IA')+'</button><label class="builder-secondary image-upload">Importar imagem<input data-logo-upload type="file" accept="image/png,image/jpeg,image/webp" '+(imageBusy?'disabled':'')+'></label></div><details class="image-studio-alternative"><summary>Prefere criar no Bing?</summary><p>Copie a descrição, crie a imagem com sua conta Microsoft e importe o arquivo aqui. Essa opção abre o site do Bing.</p><div><button type="button" class="builder-secondary" data-action="copy-image-prompt">Copiar descrição da marca</button><a class="builder-secondary" href="https://www.bing.com/images/create" target="_blank" rel="noopener noreferrer">Abrir criador do Bing ↗</a></div><textarea readonly aria-label="Descrição para criar sua logo">'+escapeHtml(imagePayload(identity).prompt)+'</textarea></details></section>';
+  }
+
+  async function copyImagePrompt() {
+    try {
+      await navigator.clipboard.writeText(imagePayload(getIdentity()).prompt);
+      var button = builder.querySelector('[data-action="copy-image-prompt"]');
+      if (button) button.textContent = "Descrição copiada";
+    } catch (error) {
+      var text = builder.querySelector('.image-studio-alternative textarea');
+      if (text) { text.focus(); text.select(); }
+    }
+  }
+
+  async function retryLogo() {
+    if (imageBusy) return;
+    imageBusy = true;
+    imageFeedback = "";
+    render();
+    try {
+      await assetsReady;
+      var image = await generateVisualImage(apiClient(), true);
+      if (image) imageFeedback = "Nova logo gerada. As aplicações abaixo usam esta imagem.";
+      else {
+        var reason = String(project.apiStatus.image || "");
+        imageFeedback = /limite|rate_limit|429/i.test(reason) ? "O limite de imagens foi atingido. Aguarde alguns minutos ou importe uma imagem." : /session/i.test(reason) ? "Não foi possível validar a sessão de geração. Tente novamente. Você também pode importar uma imagem." : /demor|timeout/i.test(reason) ? "A geração demorou mais que o esperado. Tente novamente ou importe uma imagem." : "A IA não entregou uma imagem agora. Tente novamente ou crie no Bing e importe o arquivo. Sua imagem anterior foi mantida.";
+      }
+      await saveProject();
+    } catch (error) {
+      imageFeedback = "Não foi possível concluir a geração. Seu projeto foi mantido.";
+    } finally { imageBusy = false; render(); }
+  }
+
+  async function importLogo(event) {
+    var file = event.target.files[0];
+    if (!file || imageBusy) return;
+    if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+      imageFeedback = "Escolha uma imagem PNG, JPG ou WebP de até 8 MB.";
+      render(); return;
+    }
+    imageBusy = true;
+    try {
+      var dataUrl = await new Promise(function(resolve,reject) { var reader = new FileReader(); reader.onload = function(){resolve(reader.result);}; reader.onerror = reject; reader.readAsDataURL(file); });
+      var image = await loadImageFromUrl(dataUrl);
+      await assetsReady;
+      var identity = getIdentity();
+      identity.imageDataUrl = dataUrl;
+      identity.logoPngDataUrl = dataUrl;
+      identity.imageMimeType = file.type;
+      identity.imageSource = "user-upload";
+      identity.imageModel = "";
+      identity.imageWidth = image.naturalWidth;
+      identity.imageHeight = image.naturalHeight;
+      identity.imageBackground = inspectLogoBackground(image);
+      identity.mockups = [];
+      identity.cacheKey = identitySignature();
+      project.identity = identity;
+      project.apiStatus.image = "imported";
+      await saveProject();
+      imageFeedback = Math.min(image.naturalWidth,image.naturalHeight) < 512 ? "Imagem importada. Para mais nitidez em materiais grandes, prefira um arquivo com pelo menos 1024 pixels." : "Imagem importada. Sua marca e as aplicações já foram atualizadas.";
+    } catch (error) { imageFeedback = "Esse arquivo não pôde ser aberto. Escolha outra imagem; sua logo anterior foi mantida."; }
+    finally { imageBusy = false; render(); }
   }
 
   function renderPresentationVisual() {
     var identity = getIdentity();
+    if(needsArtworkUpgrade()) {
+      return header("Estúdio da marca", imageBusy ? "Preparando sua marca." : "Sua marca precisa ser atualizada.", imageBusy ? "Criando um único desenho e preparando os arquivos com texto nítido e suas cores." : "Suas escolhas estão salvas.") + imageFailurePanel() + '<div class="builder-actions"><button class="builder-secondary" type="button" data-action="back">Voltar às escolhas</button></div></section>';
+    }
     var logo = brandAssetMarkup(identity);
-    var imageNote = (identity.logoPngDataUrl || identity.imageDataUrl) ? '<small class="asset-status success">Sua logo e as aplicações da marca.</small>' : '<small class="asset-status warning">Logo provisoria. A apresentacao segue com a versao de espera.</small>';
-    return header("Identidade pronta", "Sua identidade visual esta pronta.", "A marca abaixo respeita nome, estilo, produtos, mensagem e cores escolhidas no projeto.") +
+    var realImage = Boolean(identity.imageDataUrl && (identity.imageSource === "autozap-start-image-api" || identity.imageSource === "user-upload"));
+    var imageNote = '<small class="asset-status '+(realImage?'success':'warning')+'">'+(realImage?(identity.imageSource === 'user-upload'?'Imagem importada por você':'Desenho com IA · texto e cores finalizados'):'Prévia provisória · a IA ainda não gerou a logo')+'</small>';
+    return header("Estúdio da marca", "Sua marca, do seu jeito.", "Confira a logo, veja as aplicações ilustrativas e baixe seus arquivos.") +
+      imageFailurePanel() +
       '<div class="presentation-grid"><div class="brand-board visual-brand-board" style="--brand-primary:' + escapeAttr(identity.colors[0]) + '">' + logo + imageNote + '<h3>' + escapeHtml(identity.name) + '</h3><p>' + escapeHtml(identity.slogan) + '</p><div class="swatches">' + identity.colors.map(swatch).join("") + '</div><small>Tipografia sugerida: ' + escapeHtml(identity.typography) + '</small></div>' +
       '<div class="mockup-grid visual-mockups">' + renderBrandMockups(identity, logo) + '</div></div>' +
-      '<div class="summary-panel"><strong>Tela-resumo</strong><p>Marca: ' + escapeHtml(identity.name) + ' | Paleta: ' + identity.colors.map(escapeHtml).join(", ") + ' | Slogan: ' + escapeHtml(identity.slogan) + '</p><div class="download-actions"><button class="builder-primary" type="button" data-download="identity">Baixar identidade visual</button><button class="builder-secondary" type="button" data-download="logo">Baixar logotipo</button><button class="builder-secondary" type="button" data-download="materials">Baixar materiais</button></div></div>' +
+      '<div class="summary-panel"><strong>Tela-resumo</strong><div class="download-actions"><button class="builder-primary" type="button" data-download="identity">Baixar identidade visual</button><button class="builder-secondary" type="button" data-download="logo">Baixar logotipo</button><button class="builder-secondary" type="button" data-download="materials">Baixar materiais</button></div></div>' +
       actions("Continuar projeto", true);
   }
 
@@ -447,7 +551,7 @@
   }
 
   function renderInventory() {
-    return header("Estoque da sua loja", "Encontre os produtos para começar a vender.", "Explore o catálogo dos fornecedores, monte seu carrinho e negocie diretamente com quem vende.") + '<div class="marketplace" data-marketplace></div>' + actions("Continuar", true);
+    return header("Estoque da sua loja", "Encontre os produtos para começar a vender.", "Explore o catálogo dos fornecedores, monte seu carrinho e negocie diretamente com quem vende.") + '<div class="marketplace" data-marketplace></div><p>Ao concluir, a Start monta sua loja automaticamente. Com seu WhatsApp configurado, ela será publicada para receber pedidos.</p>' + actions("Concluir e criar minha loja", true);
   }
 
   function siteCheckoutUrl() {
@@ -460,14 +564,8 @@
   }
 
   function renderPlans() {
-    var checkout = siteCheckoutUrl();
-    return header("Presença online", "Você tem interesse em criar sua presença online?", "Sua identidade é gratuita. Escolha apenas o site ou ganhe um site ao comprar sua licença AutoZap.") +
-      '<div class="plan-grid">' + planConfig.map(function(plan) {
-        var href = plan.id === "autozap" ? AUTOZAP_URL : checkout;
-        var cta = href ? '<a class="builder-primary" data-plan="' + escapeAttr(plan.id) + '" href="' + escapeAttr(href) + '">' + escapeHtml(plan.cta) + '</a>' : '<button class="builder-primary" type="button" data-site-checkout="new">Criar meu site · R$ 50</button>';
-        return '<article class="plan-card ' + (plan.highlight ? "highlight" : "") + '"><div class="plan-card-top"><span class="status-pill">' + escapeHtml(plan.badge) + '</span><strong>' + escapeHtml(plan.name) + '</strong><small>' + escapeHtml(plan.description) + '</small></div><div class="plan-price-block"><div><b>' + escapeHtml(plan.price) + '</b><span>' + (plan.id === "store" ? "Pagamento único pelo Mercado Pago" : "Na compra de uma licença AutoZap") + '</span></div></div><ul>' + plan.benefits.map(function(benefit) { return '<li>' + escapeHtml(benefit) + '</li>'; }).join("") + '</ul>' + cta + '</article>';
-      }).join("") + '</div>' +
-      '<div class="builder-actions"><button class="builder-secondary" type="button" data-action="back">Voltar</button><button class="builder-secondary" type="button" data-site-checkout="history">Minha compra do site</button><button class="builder-secondary" type="button" data-action="skip-plans">Agora não</button></div></section>';
+    return header("Sua loja online", "A Start reuniu tudo para você.", "Sua identidade, suas mercadorias e seu site de vendas no mesmo lugar. Os ajustes ficam para depois, se você quiser.") +
+      '<div data-automatic-site></div><div class="builder-actions"><button class="builder-secondary" type="button" data-action="back">Voltar</button><button class="builder-secondary" type="button" data-site-checkout="history">Consultar compra anterior</button><button class="builder-secondary" type="button" data-action="next">Continuar</button></div></section>';
   }
 
   function renderAutoZap() {
@@ -477,10 +575,14 @@
   }
 
   function renderCompleted() {
+    var selection = project.selectedProducts || [];
+    try { selection = JSON.parse(localStorage.getItem("autozap_start_selection_v1") || "null") || selection; } catch(error) {}
+    var hasSelection = Array.isArray(selection) && selection.length > 0;
+    var hasLogo = project.identity && (project.identity.imageSource === "autozap-start-image-api" || project.identity.imageSource === "user-upload") && (project.identity.logoPngDataUrl || project.identity.imageDataUrl);
     var items = [
-      ["Identidade visual criada", "done"],
+      ["Identidade visual", hasLogo ? "done" : "available"],
       ["Formalização analisada", project.skipped.formalization ? "skipped" : "available"],
-      ["Estoque montado", project.inventory.suggestion ? "done" : "available"],
+      [hasSelection ? "Produtos selecionados" : "Catálogo de produtos", hasSelection ? "done" : "available"],
       ["Presença online analisada", project.skipped.plans ? "skipped" : "available"],
       ["AutoZap apresentado", "done"]
     ];
@@ -490,7 +592,11 @@
   }
 
   function bindBuilderEvents() {
+    var logoFile = builder.querySelector('[data-logo-upload]');
+    if (logoFile) logoFile.addEventListener('change', importLogo);
     if (window.AutoZapMei && window.AutoZapMei.animate) window.AutoZapMei.animate(builder);
+    var automaticSite = builder.querySelector("[data-automatic-site]");
+    if (automaticSite && window.AutoZapSitesAutomatic) window.AutoZapSitesAutomatic.mount(automaticSite, project);
     var market = builder.querySelector("[data-marketplace]");
     if (market && window.AutoZapMarket) window.AutoZapMarket.mount(market, apiClient());
     builder.querySelectorAll("[data-field]").forEach(function(field) {
@@ -554,6 +660,8 @@
   }
 
   function handleAction(action) {
+    if (action === "retry-logo") return retryLogo();
+    if (action === "copy-image-prompt") return copyImagePrompt();
     if (action === "refresh-mockups") {
       var retry = builder.querySelector('[data-action="refresh-mockups"]');
       if (retry && retry.disabled) return;
@@ -578,6 +686,7 @@
 
   function next() {
     if (!validate(project.state)) return render();
+    if (project.state === "inventory") project.sitePublicationConsent = true;
     markDone(project.state);
     var index = stateOrder.indexOf(project.state);
     goTo(stateOrder[Math.min(stateOrder.length - 1, index + 1)]);
@@ -598,6 +707,7 @@
 
   function startGeneration() {
     if (!validate("slogan")) return render();
+    if(imageQuotaScope(project.apiStatus.imageFailure)) {goTo("presentation");return;}
     if (!canGenerateIdentity()) {
       project.error = "Este navegador já realizou a criação gratuita inicial. A estrutura está preparada para validar conta, e-mail, sessão, dispositivo e identificador interno no backend.";
       return render();
@@ -663,6 +773,7 @@
 
   function identitySignature() {
     return JSON.stringify({
+      imageBriefVersion: "graphic-only-brief-v4",
       mockupSchemaVersion: MOCKUP_SCHEMA_VERSION,
       name: project.brand.name || "",
       city: project.brand.city || "",
@@ -681,10 +792,10 @@
     return {
       name: name,
       logo: initials(name),
-      logoSvg: createLogoSvg(name, project.brand.colors, project.brand.slogan || suggestedSlogans()[0], project.brand.logoStyle),
+      logoSvg: createLogoSvg(name, project.brand.colors, project.brand.slogan || "", project.brand.logoStyle),
       colors: project.brand.colors.slice(),
       typography: project.brand.style === "Premium" ? "Inter + serif display" : "Inter Bold",
-      slogan: project.brand.slogan || suggestedSlogans()[0],
+      slogan: project.brand.slogan || "",
       files: ["brand-summary.json", "logo.svg", "social-materials.json"],
       source: "local-fallback",
       cacheKey: identitySignature(),
@@ -694,53 +805,25 @@
 
   async function generateIdentityReal() {
     var api = apiClient();
-    var fallback = generateIdentityMock();
-    if (!api || typeof api.generateIdentity !== "function") {
-      project.identity = fallback;
-      project.apiStatus.identity = "api-client-unavailable";
-      await ensurePresentationAssets(fallback);
-      markDone("slogan");
-      recordIdentityGeneration();
-      saveProject();
-      return { fallback: true };
-    }
-    try {
-      var response = await api.generateIdentity(identityPayload());
-      if (!response || response.ok === false) {
-        fallback.apiError = response && (response.message || response.error) || "identity_generation_failed";
-        project.identity = fallback;
-        project.apiStatus.identity = fallback.apiError;
-        await generateVisualImage(api);
-        markDone("slogan");
-        recordIdentityGeneration();
-        saveProject();
-        return { fallback: true };
-      }
-      project.identity = normalizeApiIdentity(response);
-      project.apiStatus.identity = "connected";
-      await generateVisualImage(api);
-      markDone("slogan");
-      recordIdentityGeneration();
-      saveProject();
-      return { fallback: false };
-    } catch (error) {
-      fallback.apiError = error && error.message || "identity_generation_failed";
-      project.identity = fallback;
-      project.apiStatus.identity = fallback.apiError;
-      await generateVisualImage(api);
-      markDone("slogan");
-      recordIdentityGeneration();
-      saveProject();
-      return { fallback: true };
-    }
+    // The questionnaire already contains the exact text and palette. Image
+    // generation must not wait for or depend on the text-diagnostic service.
+    var previous = project.identity;
+    if(previous && previous.artworkVersion && previous.logoPngDataUrl) await rememberLastCompleted(previous);
+    if(!previous || previous.cacheKey !== identitySignature()) project.identity = generateIdentityMock();
+    project.apiStatus.identity = "questionnaire";
+    var image = await generateVisualImage(api);
+    if(image) { markDone("slogan"); recordIdentityGeneration(); }
+    await saveProject();
+    return { fallback: !image };
   }
 
-  async function generateVisualImage(api) {
+  async function generateVisualImage(api, force) {
     var identity = project.identity || generateIdentityMock();
+    delete project.apiStatus.imageFailure;
     try {
       var image = null;
       var signature = identitySignature();
-      if (identity && identity.cacheKey === signature && Array.isArray(identity.mockups) && identity.mockups.length === mockupImageSpecs(identity).length && identity.mockups.every(function(item) { return item.integratedLogo === true && Boolean(item.imageDataUrl); })) {
+      if (!force && identity && identity.cacheKey === signature && identity.imageDataUrl && identity.imageSource !== "user-upload") {
         await ensurePresentationAssets(identity);
         project.apiStatus.image = identity.imageSource === "autozap-start-image-api" ? "cached" : "local-cached";
         project.apiStatus.mockups = "cached";
@@ -753,30 +836,106 @@
         } : null;
       }
       if (api && typeof api.generateStartImage === "function") {
+        var pending=identity.pendingArtwork;
+        if(pendingGraphicMatches(pending,signature) && pending.version!==window.AutoZapBrandArtwork.version) {
+          image={imageDataUrl:pending.imageDataUrl,mimeType:pending.mimeType,model:pending.model};
+        } else {
+        generationStatus("Aguardando o serviço de imagens.");
         var response = await api.generateStartImage(imagePayload(identity));
+        // Retry only a transient request failure, once, using the same API
+        // session. Never renew sessions to bypass authorization or limits.
+        if(response && !response.ok && !response.aborted && (response.status === 0 || response.status === 408 || response.status >= 500)) {
+          generationStatus("A conexão falhou. Fazendo uma segunda tentativa.");
+          response = await api.generateStartImage(imagePayload(identity));
+        }
         image = normalizeImageResponse(response);
+        }
         if (!image) {
           project.apiStatus.image = response && (response.message || response.error) || "image_generation_failed";
+          project.apiStatus.imageFailure = {stage:"request",status:response && response.status || 0,code:response && (response.code || response.error) || "image_generation_failed",quotaScope:response && response.quotaScope || ""};
         } else {
-          identity.imageDataUrl = image.imageDataUrl;
-          identity.imageMimeType = image.mimeType || "image/png";
+          generationStatus("Imagem recebida. Finalizando texto, cores e transparência.");
+          identity.pendingArtwork={imageDataUrl:image.imageDataUrl,mimeType:image.mimeType,model:image.model,brandSignature:JSON.stringify(project.brand),version:window.AutoZapBrandArtwork.version};
+          var artwork = await window.AutoZapBrandArtwork.compose(image.imageDataUrl, project.brand);
+          delete identity.pendingArtwork;
+          identity.imageDataUrl = artwork.imageDataUrl;
+          identity.logoPngDataUrl = artwork.imageDataUrl;
+          identity.logoSvg = artwork.logoSvg;
+          identity.artworkVersion = artwork.version;
+          identity.typography = artwork.typography;
+          identity.name = project.brand.name.trim();
+          identity.slogan = project.brand.slogan || "";
+          identity.colors = project.brand.colors.slice();
+          identity.imageWidth = artwork.width;
+          identity.imageHeight = artwork.height;
+          identity.imageBackground = artwork.background;
+          identity.imageMimeType = "image/png";
           identity.imageModel = image.model || "";
           identity.imageSource = "autozap-start-image-api";
+          identity.source = "autozap-start-image-api";
+          identity.mock = false;
+          identity.mockups = [];
           identity.cacheKey = signature;
           project.apiStatus.image = "connected";
+          await rememberLastCompleted(identity);
         }
       } else {
         project.apiStatus.image = "image-client-unavailable";
       }
       await ensurePresentationAssets(identity);
-      if (image) {
-        await generateVisualMockups(api, identity);
-      }
+      // Applications use the selected logo on curated photographs. Do not send
+      // four extra generation requests or discard their responses without a
+      // reference-image capable provider. They are labelled as illustrations.
       return image;
     } catch (error) {
       project.apiStatus.image = error && error.message || "image_generation_failed";
+      project.apiStatus.imageFailure = {stage:"composition",status:0,code:project.apiStatus.image};
       await ensurePresentationAssets(identity);
       return null;
+    }
+  }
+
+  function generationStatus(message) {
+    var status=builder.querySelector("[data-generation-status]");
+    if(status) status.textContent=message;
+  }
+
+  function imageFailurePanel() {
+    var failure=project.apiStatus.imageFailure;
+    if(!failure && project.apiStatus.image && !/^(connected|cached|local-cached|imported)$/.test(project.apiStatus.image)) {
+      var previousCode=String(project.apiStatus.image);
+      failure={stage:/^(brand_|image_decode)/.test(previousCode)?"composition":"request",status:/429|rate_limit/i.test(previousCode)?429:0,code:previousCode};
+    }
+    if(!failure) return "";
+    var quota=imageQuotaScope(failure);
+    var message=failure.code==="brand_artwork_not_isolated" ? "A IA devolveu uma imagem com fundo ou composição inadequados para isolar a logo." : failure.code==="brand_artwork_contains_wordmark" ? "A IA desenhou palavras onde deveria entregar apenas o símbolo." : failure.stage==="composition" ? "A IA respondeu, mas a imagem não pôde ser preparada como uma logo utilizável." : failure.status===429 ? "O serviço atingiu o limite de geração. Aguarde alguns minutos antes de tentar novamente." : failure.status===401 || failure.status===403 ? "O serviço recusou a sessão de geração." : "O serviço de imagens não concluiu a solicitação. Suas respostas foram mantidas.";
+    var hasPrevious=project.identity && project.identity.artworkVersion;
+    if(quota==="session") message="Limite de imagens desta sessão atingido. Novas gerações estão bloqueadas para esta sessão; suas escolhas continuam salvas.";
+    if(quota==="daily") message="Limite diário de imagens da Start atingido. Suas escolhas continuam salvas.";
+    var lastDownload=lastCompletedIdentity?'<p><button class="builder-secondary" type="button" data-download-last-logo>Baixar última logo concluída ('+escapeHtml(lastCompletedIdentity.name)+')</button></p>':'';
+    var diagnostic='';
+    if(new URLSearchParams(location.search).get('diagnostico')==='1') {
+      diagnostic='<details open><summary>Diagnóstico local da imagem</summary><pre style="white-space:pre-wrap">'+escapeHtml(JSON.stringify({brand:project.brand,failure:failure,busy:imageBusy,version:window.AutoZapBrandArtwork.version,request:window.AutoZapImageRequestDiagnostic||null},null,2))+'</pre>';
+      var pending=project.identity && project.identity.pendingArtwork;
+      if(pending && /^data:image\//.test(pending.imageDataUrl||'')) diagnostic+='<img src="'+escapeAttr(pending.imageDataUrl)+'" alt="Resposta original do gerador" style="display:block;max-width:100%;width:460px">';
+      diagnostic+='</details>';
+    }
+    var preserved=hasPrevious?'<p>'+(project.identity.cacheKey!==identitySignature()?'A logo exibida é a última versão concluída. As novas escolhas ainda não foram aplicadas.':'Sua última logo foi preservada.')+'</p>':'';
+    return '<div class="summary-panel" role="alert"><strong>'+message+'</strong>'+preserved+lastDownload+'<p><small>Etapa: '+(failure.stage==="composition"?'preparação da imagem':'serviço de geração')+(failure.status?' · HTTP '+Number(failure.status):'')+'</small></p><button class="builder-secondary" type="button" data-action="retry-logo" '+(imageBusy?'disabled':'')+'>'+(imageBusy?'Tentando novamente…':quota?'Verificar limite e tentar gerar':'Tentar novamente')+'</button>'+diagnostic+'</div>';
+  }
+
+  function imageQuotaScope(failure) {
+    var code=String(failure && failure.code || "").toUpperCase();
+    return failure && failure.quotaScope || (/START_IMAGE_SESSION_LIMIT/.test(code)?"session":/START_IMAGE_DAILY_LIMIT/.test(code)?"daily":"");
+  }
+
+  async function rememberLastCompleted(identity) {
+    if(!identity || !identity.artworkVersion || !identity.logoPngDataUrl) return;
+    lastCompletedIdentity=JSON.parse(JSON.stringify(identity));
+    delete lastCompletedIdentity.pendingArtwork;
+    if(window.AutoZapBrandStorage) {
+      try {await window.AutoZapBrandStorage.put(LAST_COMPLETED_KEY,lastCompletedIdentity);}
+      catch(error){project.apiStatus.lastCompletedBackup="unavailable";}
     }
   }
 
@@ -793,6 +952,23 @@
     project.identity = identity;
     saveProject();
     return identity;
+  }
+
+  function needsArtworkUpgrade() {
+    var identity=project.identity;
+    return Boolean(identity && ((identity.imageSource === "autozap-start-image-api" && identity.artworkVersion !== window.AutoZapBrandArtwork.version) ||
+      (pendingGraphicMatches(identity.pendingArtwork,identitySignature()) && identity.pendingArtwork.version!==window.AutoZapBrandArtwork.version)));
+  }
+
+  function pendingGraphicMatches(pending,signature) {
+    if(!pending) return false;
+    if(pending.brandSignature) return pending.brandSignature===JSON.stringify(project.brand);
+    try {
+      var previous=JSON.parse(pending.signature),current=JSON.parse(signature);
+      delete previous.imageBriefVersion;delete current.imageBriefVersion;
+      delete previous.mockupSchemaVersion;delete current.mockupSchemaVersion;
+      return JSON.stringify(previous)===JSON.stringify(current);
+    } catch(error) { return false; }
   }
 
   async function rasterizeLogoToPng(identity) {
@@ -818,10 +994,24 @@
   function loadImageFromUrl(src) {
     return new Promise(function(resolve, reject) {
       var image = new Image();
-      image.onload = function() { resolve(image); };
-      image.onerror = reject;
+      var timeout = setTimeout(function(){ reject(new Error('image_decode_timeout')); },15000);
+      image.onload = function() { clearTimeout(timeout); resolve(image); };
+      image.onerror = function(error) { clearTimeout(timeout); reject(error); };
       image.src = src;
     });
+  }
+
+  function inspectLogoBackground(image) {
+    try {
+      var canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 16;
+      var context = canvas.getContext('2d', {willReadFrequently:true});
+      context.drawImage(image,0,0,16,16);
+      var samples = [[0,0],[15,0],[0,15],[15,15]].map(function(point){return context.getImageData(point[0],point[1],1,1).data;});
+      if (samples.some(function(pixel){return pixel[3]<200;})) return 'transparent';
+      var brightness = samples.reduce(function(sum,pixel){return sum+(pixel[0]+pixel[1]+pixel[2])/3;},0)/samples.length;
+      return brightness>200?'light':brightness<65?'dark':'mixed';
+    } catch (error) { return 'mixed'; }
   }
 
   async function generateVisualMockups(api, identity) {
@@ -946,28 +1136,7 @@
   }
 
   function imagePayload(identity) {
-    var name = project.brand.name.trim() || identity.name || "SmartCell";
-    var prompt = [
-      "Crie uma logo original para uma empresa chamada " + name + ".",
-      "Segmento: loja de celulares e acessorios" + (project.brand.products.length ? " (" + project.brand.products.join(", ") + ")" : "") + ".",
-      "Tipo de logo: " + (project.brand.logoStyle || "simbolo") + ".",
-      "Estilo: " + (project.brand.style || "moderno") + ".",
-      "Personalidade da marca: " + (project.brand.message || "confianca e tecnologia") + ".",
-      "Cores principais: " + project.brand.colors.join(", ") + ".",
-      "Crie um conceito visual genuinamente original e especifico para esta marca. Evite iconografia generica e clicheis do setor (por exemplo, nao repita o desenho classico de celular com ondas de sinal/wifi ao lado). Cada geracao deve ser uma interpretacao visual diferente.",
-      "A logo deve funcionar comercialmente em fachada de loja, cartao de visita, camiseta e sacola."
-    ].join(" ");
-    return {
-      prompt: prompt,
-      storeName: name,
-      description: identity.slogan || project.brand.message || "Loja de celulares e acessorios",
-      style: [project.brand.style, project.brand.logoStyle, project.brand.message].filter(Boolean).join(", "),
-      colors: project.brand.colors.slice(),
-      products: project.brand.products.slice(),
-      logoStyle: project.brand.logoStyle,
-      brandMessage: project.brand.message,
-      source: "autozap-start-desktop"
-    };
+    return window.AutoZapBrandBrief.build(project.brand);
   }
 
   function normalizeImageResponse(response) {
@@ -1043,7 +1212,7 @@
     var name = project.brand.name.trim() || data.storeName || data.name || "SmartCell";
     var colors = project.brand.colors && project.brand.colors.length ? project.brand.colors.slice(0, 3) : Array.isArray(data.colors) && data.colors.length ? data.colors.slice(0, 3) : [];
     while (colors.length < 3) colors.push(project.brand.colors[colors.length] || "#2f6bff");
-    var slogan = data.slogan || project.brand.slogan || suggestedSlogans()[0];
+    var slogan = project.brand.slogan || "";
     return {
       name: name,
       logo: data.logo || initials(name),
@@ -1067,23 +1236,24 @@
     return project.identity || {
       name: project.brand.name || "SmartCell",
       logo: initials(project.brand.name || "SmartCell"),
-      logoSvg: createLogoSvg(project.brand.name || "SmartCell", project.brand.colors, project.brand.slogan || "Tecnologia perto de você.", project.brand.logoStyle),
+      logoSvg: createLogoSvg(project.brand.name || "SmartCell", project.brand.colors, project.brand.slogan || "", project.brand.logoStyle),
       colors: project.brand.colors,
       typography: "Inter Bold",
-      slogan: project.brand.slogan || "Tecnologia perto de você.",
+      slogan: project.brand.slogan || "",
       files: [],
       mock: true
     };
   }
 
   function ensureLogoSvg(identity) {
+    if(identity.artworkVersion && identity.logoSvg) return identity.logoSvg;
     identity.logoSvg = createLogoSvg(identity.name, identity.colors, identity.slogan, project.brand.logoStyle);
     return identity.logoSvg;
   }
 
   function createLogoSvg(name, colors, slogan, logoStyle) {
     var safeName = String(name || "SmartCell").trim() || "SmartCell";
-    var safeSlogan = String(slogan || "Tecnologia perto de voce").trim();
+    var safeSlogan = String(slogan || "").trim();
     var initialsText = initials(safeName);
     var palette = Array.isArray(colors) && colors.length ? colors.slice(0, 3) : ["#2f6bff", "#07133f", "#0faa62"];
     while (palette.length < 3) palette.push(["#2f6bff", "#07133f", "#0faa62"][palette.length]);
@@ -1101,20 +1271,22 @@
   function brandAssetMarkup(identity) {
     var logoSrc = identity.logoPngDataUrl || identity.imageDataUrl;
     if (logoSrc) {
-      return '<div class="generated-logo visual-logo image-logo"><img src="' + escapeAttr(logoSrc) + '" alt="Logotipo gerado para ' + escapeAttr(identity.name) + '"></div>';
+      var previewBackground=identity.artworkVersion && paletteIsLight([identity.colors[0]]) ? ' style="--logo-preview-background:#111827"' : '';
+      return '<div class="generated-logo visual-logo image-logo"'+previewBackground+'><img src="' + escapeAttr(logoSrc) + '" alt="Logotipo de ' + escapeAttr(identity.name) + '"></div>';
     }
     return logoMarkup(ensureLogoSvg(identity));
   }
 
   function renderBrandMockups(identity) {
     var real = mockupsByType(Array.isArray(identity.mockups) ? identity.mockups : []);
-    var missing = false;
     var cards = mockupImageSpecs(identity).map(function(spec) {
       if (real[spec.type] && real[spec.type].integratedLogo === true && real[spec.type].imageDataUrl) return realMockupCard(real[spec.type], spec.type, identity);
-      missing = true;
-      return '<article class="mockup-card"><strong>' + escapeHtml(spec.title) + '</strong><p>A aplicação da sua logo ainda não está pronta.</p></article>';
+      var asset = CURATED_MOCKUP_ASSETS[spec.type];
+      var background = identity.imageBackground || 'mixed';
+      var useDark = identity.artworkVersion ? paletteIsLight([identity.colors[0]]) : background === 'dark' || (background !== 'light' && paletteIsLight(identity.colors));
+      var photo = useDark ? asset.dark : asset.light;
+      return '<article class="mockup-card real-image-mockup"><img class="real-mockup-bg" src="'+escapeAttr(photo)+'" alt="'+escapeAttr(spec.title)+'" loading="lazy"><div class="real-brand-overlay overlay-'+escapeAttr(spec.type)+' logo-surface-'+background+'">'+brandAssetMarkup(identity)+'</div><div class="real-mockup-label"><strong>'+escapeHtml(spec.title)+'</strong><small>Aplicação ilustrativa da sua logo</small></div></article>';
     }).join("");
-    if (missing) cards += '<div style="grid-column:1/-1"><button class="builder-primary" data-action="refresh-mockups">Atualizar aplicações da marca</button><p role="status">' + escapeHtml(project.apiStatus.mockupError || "Sua logo será mantida.") + '</p></div>';
     return cards;
   }
 
@@ -1296,10 +1468,10 @@
       "logo-style": "Logo",
       "brand-message": "Mensagem",
       "slogan": "Slogan",
-      "presentation": "Identidade pronta",
+      "presentation": "Identidade visual",
       "formalization": "Formalização opcional",
       "inventory": "Estoque",
-      "plans": "Produtos digitais",
+      "plans": "Sua loja online",
       "autozap": "AutoZap",
       "completed": "Final"
     };
