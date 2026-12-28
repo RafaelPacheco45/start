@@ -8,29 +8,21 @@
   let shop=model.normalize({}),siteId='',siteInfo=null,timer,statusTimer,dirty=false,authToken=sessionStorage.getItem('autozap_sites_auth')||'';
   const status=message=>{clearTimeout(statusTimer);document.querySelector('#status').textContent=message;statusTimer=setTimeout(()=>document.querySelector('#status').textContent='',9000);};
   function read(key){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}}
-  function showTab(name){document.querySelectorAll('[data-panel]').forEach(p=>p.hidden=p.dataset.panel!==name);document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));if(['payments','orders'].includes(name))loadBusiness(name);}
+  function showTab(name){document.querySelectorAll('[data-panel]').forEach(p=>p.hidden=p.dataset.panel!==name);document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));if(name==='orders')loadBusiness(name);}
   function prices(p=model.pricing(false)){
     const values=[['Loja + catálogo + WhatsApp','Grátis'],['Comissão AutoZap sobre vendas','Zero'],['Plano gratuito','Publicidade + endereço aleatório'],['Assinantes AutoZap','Sem anúncios + endereço personalizado']];
     document.querySelector('#extras-pricing').innerHTML=values.map(([label,value])=>'<div class="extra-row"><span>'+model.escape(label)+'</span><b>'+model.escape(value)+'</b></div>').join('');
   }
   async function loadBusiness(section){
-    if(!siteId){const message='Crie ou salve sua loja primeiro. A conexão de pagamentos fica vinculada a ela.';if(section==='payments'){document.querySelector('#mp-status').textContent='Sua loja ainda não foi salva';document.querySelector('#mp-description').textContent=message;document.querySelector('#mp-connect').disabled=true;}if(section==='orders')document.querySelector('#merchant-orders').textContent=message;return;}
+    if(section!=='orders')return;
+    const box=document.querySelector('#merchant-orders');
+    if(!siteId){box.textContent='Crie ou salve sua loja primeiro.';return;}
     try{
-      if(section==='payments'){
-        const d=await request('/start/sites/'+encodeURIComponent(siteId)+'/payments');
-        document.querySelector('#mp-status').textContent=d.connected?'Conta Mercado Pago conectada':d.configured?'Pronto para conectar sua conta':'Integração aguardando configuração';
-        document.querySelector('#mp-description').textContent=d.connected?'Sua loja pode abrir o checkout de Pix e cartão. Ambiente: '+(d.environment==='live'?'produção':'testes')+'.':d.configured?'Autorize a conexão oficial para começar a receber. Você não precisa contratar licença AutoZap para conectar.':'As credenciais da aplicação, a chave de proteção e o webhook precisam ser configurados no servidor para habilitar a conexão real.';
-        document.querySelector('#mp-connect').disabled=!d.configured;document.querySelector('#mp-connect').hidden=d.connected;document.querySelector('#mp-disconnect').hidden=!d.connected;
-        document.querySelector('#mp-fee').textContent='Tarifa AutoZap nesta conta: '+0+'%. As taxas do processador de pagamentos são separadas.';
-      }
-      if(section==='orders'){
         const d=await request('/start/sites/'+encodeURIComponent(siteId)+'/orders'),labels={pending:'Aguardando pagamento',approved:'Pagamento aprovado',preparing:'Preparando pagamento',checkout_failed:'Checkout não concluído',in_process:'Em análise',authorized:'Autorizado',rejected:'Não aprovado',cancelled:'Cancelado',refunded:'Reembolsado',charged_back:'Em contestação'};
-        document.querySelector('#merchant-orders').innerHTML=d.orders.length?d.orders.map(o=>'<article class="merchant-order"><span class="eyebrow">'+model.escape(labels[o.status]||o.status)+'</span><h3>Pedido '+model.escape(o.id.slice(0,8))+'</h3><p>'+model.escape(o.customer.name)+'<br>'+model.escape(o.customer.email)+'</p><p>'+o.items.map(p=>model.escape(p.quantity+' × '+p.name)).join('<br>')+'</p><strong>'+model.money(o.total)+'</strong><p>Tarifa AutoZap: '+model.money(o.fee)+'</p>'+(o.additionalApprovedPayment?'<p>Este pedido recebeu mais de um pagamento aprovado. Confira no Mercado Pago antes de atender.</p>':'')+'</article>').join(''):'<p class="hint">Nenhum pedido online registrado nesta loja.</p>';
-      }
-    }catch(err){const message=err.message==='unauthorized'||err.message==='account_login_required'?'Entre na conta da loja para continuar.':'Não foi possível consultar agora. Reabra a aba para tentar novamente.';if(section==='payments')document.querySelector('#mp-description').textContent=message;if(section==='orders')document.querySelector('#merchant-orders').textContent=message;}
+        document.querySelector('#merchant-orders').innerHTML=d.orders.length?d.orders.map(o=>'<article class="merchant-order"><span class="eyebrow">'+model.escape(labels[o.status]||o.status)+'</span><h3>Pedido '+model.escape(o.id.slice(0,8))+'</h3><p>'+model.escape(o.customer.name)+'<br>'+model.escape(o.customer.email)+'</p><p>'+o.items.map(p=>model.escape(p.quantity+' × '+p.name)).join('<br>')+'</p><strong>'+model.money(o.total)+'</strong><p>Tarifa AutoZap: '+model.money(o.fee)+'</p>'+(o.additionalApprovedPayment?'<p>Este pedido recebeu mais de um pagamento aprovado. Confira no Mercado Pago antes de atender.</p>':'')+'</article>').join(''):'<p class="hint">Nenhum pedido online antigo registrado nesta loja.</p>';
+    }catch(err){box.textContent='Não foi possível consultar o histórico de pedidos antigos. Tente novamente.';}
   }
-  document.querySelector('#mp-connect').onclick=async()=>{const button=document.querySelector('#mp-connect');button.disabled=true;try{const d=await request('/start/sites/'+encodeURIComponent(siteId)+'/payments/connect','POST',{});const url=new URL(d.url);if(url.protocol!=='https:'||url.hostname!=='auth.mercadopago.com')throw Error();location.assign(url.href);}catch{document.querySelector('#mp-message').textContent='Não foi possível iniciar a autorização. Confira a configuração da integração no servidor.';button.disabled=false;}};
-  document.querySelector('#mp-disconnect').onclick=async()=>{try{await request('/start/sites/'+encodeURIComponent(siteId)+'/payments/disconnect','POST',{});loadBusiness('payments');}catch{status('Não foi possível desativar a conexão. Tente novamente.');}};
+  document.querySelector('[data-tab=payments]')?.remove();document.querySelector('[data-panel=payments]')?.remove();
   document.querySelector('#refresh-orders').onclick=()=>loadBusiness('orders');
   function persist(){try{localStorage.setItem(key,JSON.stringify({shop,siteId}));document.querySelector('#save-state').textContent=dirty?'Alterações salvas neste navegador':'Rascunho salvo neste navegador';}catch{status('O navegador não conseguiu salvar o rascunho. Reduza o tamanho das imagens.');}}
   function showManagementLink(site){const link=document.querySelector('#management-link');link.href=site.managementUrl||'./painel.html?loja='+encodeURIComponent(site.id);link.hidden=false;}
@@ -105,7 +97,6 @@
   try {const data=await request('/start/sites'),remote=requestedSiteId?data.sites.find(s=>s.id===requestedSiteId):(data.sites.find(s=>s.id===siteId)||(!siteId&&data.sites[0]));if(requestedSiteId&&!remote){location.replace('./painel.html?loja='+encodeURIComponent(requestedSiteId));return;}if(remote){siteInfo=remote;siteId=remote.id;if(!saved&&!dirty){shop=model.normalize(remote.draft);logoPreparationFailed=false;fields();}prices(remote.pricing);showManagementLink(remote);if(remote.published&&!dirty){const link=document.querySelector('#published-link');link.href=remote.url;link.hidden=false;}persist();draw();}}
   catch{document.querySelector('#save-state').textContent='Editor disponível · publicação ainda não conectada';}
   const tab=new URLSearchParams(location.search).get('aba');
-  if(new URLSearchParams(location.search).get('payment_connect'))showTab('payments');
-  else if(['brand','products','publish','payments','orders'].includes(tab))showTab(tab);
+  if(['brand','products','publish','orders'].includes(tab))showTab(tab);
   if(requestedSiteId){const back=document.querySelector('.back');back.href='./painel.html?loja='+encodeURIComponent(requestedSiteId);back.textContent='← Voltar ao painel';}
 })();
