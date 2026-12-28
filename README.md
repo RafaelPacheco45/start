@@ -1,5 +1,7 @@
 # AutoZap Start
 
+O fluxo de publicação gratuita, cadastro central, planos e hospedagem das lojas está documentado em [SITES-PUBLICACAO.md](./SITES-PUBLICACAO.md). O adaptador de produção é `server/sites-routes.cjs`; `server/server.js` continua sendo somente o mock legado.
+
 AutoZap Start é uma experiência mobile-first para transformar a ideia de uma loja de celulares, acessórios ou assistência em uma operação inicial organizada.
 
 A versão atual prepara o produto para backend real, IA real, salvamento de leads, controle anti-abuso e futura integração com o AutoZap principal.

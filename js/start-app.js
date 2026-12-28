@@ -551,7 +551,7 @@
   }
 
   function renderInventory() {
-    return header("Estoque da sua loja", "Encontre os produtos para começar a vender.", "Explore o catálogo dos fornecedores, monte seu carrinho e negocie diretamente com quem vende.") + '<div class="marketplace" data-marketplace></div><p>Ao concluir, a Start monta sua loja automaticamente. Com seu WhatsApp configurado, ela será publicada para receber pedidos.</p>' + actions("Concluir e criar minha loja", true);
+    return header("Estoque da sua loja", "Encontre os produtos para começar a vender.", "Explore o catálogo dos fornecedores, monte seu carrinho e negocie diretamente com quem vende.") + '<div class="marketplace" data-marketplace></div><p>Ao concluir, a Start monta sua loja com a sua identidade e os produtos selecionados. Revise a prévia e crie seu acesso gratuito antes de publicar.</p>' + actions("Concluir e criar minha loja", true);
   }
 
   function siteCheckoutUrl() {
@@ -570,7 +570,7 @@
 
   function renderAutoZap() {
     return header("Ecossistema AutoZap", "Agora que você entrou para esse mercado, conheça a plataforma criada para ajudar sua loja a crescer.", "O AutoZap pode ajudar com atendimento, clientes, vendas, automação, marketing, catálogo, rotina comercial e inteligência artificial.") +
-      '<article class="autozap-card"><span class="status-pill">Próximo passo opcional</span><p>O AutoZap aparece aqui somente depois da criação da base da loja. A prioridade do Start é ajudar você a começar.</p><div class="builder-actions"><a class="builder-primary" href="' + AUTOZAP_URL + '" target="_blank" rel="noreferrer">Conhecer o AutoZap</a></div></article>' +
+      window.AutoZapSitesOffer.html() +
       actions("Finalizar", true);
   }
 

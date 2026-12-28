@@ -55,7 +55,8 @@
     const color = validColor(input.color) ? input.color : validColor(palette[0]) ? palette[0] : '#2463eb';
     const colors = [color, validColor(palette[1]) ? palette[1] : '#16352c', validColor(palette[2]) ? palette[2] : color];
     const name = text(input.name, 80);
-    return {name, slug: slugify(input.slug || name), slogan: text(input.slogan, 160), description: text(input.description, 1500), city: text(input.city, 100), colors, whatsapp: text(input.whatsapp, 20).replace(/\D/g, ''), color, logo: image(input.logo), layout: ['editorial','classic','bold'].includes(input.layout) ? input.layout : 'editorial', products: (Array.isArray(input.products) ? input.products : []).slice(0, 100).map((p, i) => ({id: 'p' + i, name: text(p.name, 120), description: text(p.description, 400), category: text(p.category, 50), priceOnRequest:p.priceOnRequest===true, price: Math.round(Math.min(10000000, Math.max(0, Number(p.price) || 0)) * 100) / 100, image: image(p.image)})).filter(p => p.name)};
+    const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text(input.email, 254)) ? text(input.email, 254) : '';
+    return {name, email, slug: slugify(input.slug || name), slogan: text(input.slogan, 160), description: text(input.description, 1500), city: text(input.city, 100), colors, whatsapp: text(input.whatsapp, 20).replace(/\D/g, ''), color, logo: image(input.logo), layout: ['editorial','classic','bold'].includes(input.layout) ? input.layout : 'editorial', products: (Array.isArray(input.products) ? input.products : []).slice(0, 100).map((p, i) => ({id: 'p' + i, name: text(p.name, 120), description: text(p.description, 400), category: text(p.category, 50), priceOnRequest:p.priceOnRequest===true, price: Math.round(Math.min(10000000, Math.max(0, Number(p.price) || 0)) * 100) / 100, image: image(p.image)})).filter(p => p.name)};
   }
   function fromStart(project = {}, selection = []) {
     const b=project.brand||{}, i=project.identity||{};
@@ -64,12 +65,12 @@
       price:p.salePrice,priceOnRequest:p.salePrice===undefined||p.salePrice===null||p.salePrice===''
     }));
     return normalize({name:b.name||i.name||project.storeName,slogan:b.slogan??i.slogan??project.slogan,description:i.whatsappDescription||b.message||project.whatsappDescription,
-      city:[b.city||project.city,b.uf].filter(Boolean).join(', '),whatsapp:project.contact?.whatsapp||project.whatsapp||project.leadWhatsapp||'',
+      city:[b.city||project.city,b.uf].filter(Boolean).join(', '),whatsapp:project.contact?.whatsapp||project.whatsapp||project.leadWhatsapp||'',email:project.contact?.email||project.email||project.leadEmail||'',
       colors:b.colors||i.colors||project.colors||[],color:(b.colors||i.colors||project.colors||[])[0],logo:i.logoPngDataUrl||i.imageDataUrl||project.logoImageDataUrl||project.imageDataUrl,
       layout:/premium|elegante/i.test(b.style||'')?'classic':/urbana|tecnol/i.test(b.style||'')?'bold':'editorial',products});
   }
   function pricing(activeLicense = false) {
-    return {currency:'BRL', licenseActive: activeLicense === true, siteMonthly:0, brandingMonthly:activeLicense === true ? 0 : 14.90, marketingMonthly:activeLicense === true ? 0 : 49.90, paymentPercent:activeLicense === true ? 0 : 1, customDomainMonthly:9.90, domainRegistrationIncluded:false, domainPaidByCustomer:true, completeMonthly:220};
+    return {currency:'BRL', licenseActive: activeLicense === true, siteMonthly:0, brandingMonthly:0, marketingMonthly:0, paymentPercent:0, customDomainMonthly:0, domainRegistrationIncluded:false, domainPaidByCustomer:true, completeMonthly:220};
   }
   const money = v => new Intl.NumberFormat('pt-BR', {style:'currency',currency:'BRL'}).format(v);
   function render(input, entitlements = {}) {

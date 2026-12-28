@@ -1,0 +1,11 @@
+const express=require('express'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {createDeps}=require('./sites-test-deps.cjs'),{registerSites}=require('./sites-routes.cjs');
+const app=express(),root=path.resolve(__dirname,'..'),file=path.join(__dirname,'.sites-data','db.json');
+fs.mkdirSync(path.dirname(file),{recursive:true});
+const initial=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{users:[],start_sessions:[]};
+const deps=createDeps(initial,db=>{fs.writeFileSync(file+'.tmp',JSON.stringify(db),{mode:0o600});fs.renameSync(file+'.tmp',file);});
+app.use(express.json({limit:'2mb'}));
+app.post('/start/session',(req,res)=>{const db=deps.readCoreDB(),session={id:crypto.randomUUID(),token:crypto.randomBytes(24).toString('hex')};db.start_sessions.push(session);deps.saveCoreDB(db);res.json({ok:true,sessionToken:session.token});});
+registerSites(app,deps);app.use(express.static(root,{dotfiles:'deny',index:'desktop.html'}));
+if(require.main===module)app.listen(4327,'127.0.0.1',()=>console.log('Local Sites test server: http://127.0.0.1:4327/sites.html'));
+module.exports={app,deps};

@@ -7,7 +7,7 @@
   const requested=new URLSearchParams(location.search).get('loja')||'';
   let auth='';try{auth=sessionStorage.getItem('autozap_sites_auth')||'';}catch{}
   function message(text){$('#panel-message').textContent=text;}
-  function gate(text){$('#panel-loading').hidden=true;$('#panel-dashboard').hidden=true;$('#panel-access').hidden=false;$('#access-message').textContent=text||'';$('#panel-login').hidden=local;$('#local-access-help').hidden=!local;$('#logout').hidden=!auth;}
+  function gate(text){$('#panel-loading').hidden=true;$('#panel-dashboard').hidden=true;$('#panel-access').hidden=false;$('#access-message').textContent=text||'';$('#panel-login').hidden=false;$('#local-access-help').hidden=true;$('#logout').hidden=!auth;}
   function safeUrl(value){try{const u=new URL(value,location.href);return ['http:','https:'].includes(u.protocol)?u.href:'';}catch{return '';}}
   async function list(){
     let session='';try{session=localStorage.getItem(sessionKey)||'';}catch{}
@@ -41,11 +41,11 @@
     }catch(error){gate(error.status===401?'Seu acesso expirou. Entre novamente com a conta vinculada à loja.':'Não foi possível abrir seu painel agora. Confira o acesso e tente novamente.');}
   }
   $('#panel-login').onsubmit=async event=>{
-    event.preventDefault();if(local)return;
+    event.preventDefault();
     const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;$('#access-message').textContent='Conferindo seu acesso…';
     try{
-      const response=await fetch(base+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:form.elements.email.value,password:form.elements.password.value}),signal:AbortSignal.timeout(20000)}),data=await response.json();
-      form.elements.password.value='';if(!response.ok||!data.ok||!data.token)throw new Error('login_failed');
+      const data=await window.AutoZapSitesAccount.login({email:form.elements.email.value,password:form.elements.password.value});
+      form.elements.password.value='';
       auth=data.token;sessionStorage.setItem('autozap_sites_auth',auth);form.reset();await load();
     }catch{gate('Não foi possível entrar. Confira os dados da conta e tente novamente.');}
     finally{form.elements.password.value='';button.disabled=false;}
