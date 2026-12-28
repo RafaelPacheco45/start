@@ -1,7 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const model = require('../js/sites-model.js');
-const blocked = new Set(['www','start','aip','api','admin','adm','portal','suporte','autobook','representantes','partner','captacao-api','fornecedor','mail','smtp','ftp','ns1','ns2','autodiscover','localhost',...String(process.env.START_SITES_RESERVED_HOSTS||'').split(',').filter(Boolean)]);
+const blocked = new Set(['www','start','aip','api','admin','adm','portal','suporte','autobook','representantes','partner','captacao-api','fornecedor','mail','smtp','ftp','ns1','ns2','autodiscover','localhost','cadeiras','declaracao','discord','equipe','fundador','gestao','investimentos','socio','status','xn--comunicao-s2a7b',...String(process.env.START_SITES_RESERVED_HOSTS||'').split(',').filter(Boolean)]);
 const failed = (code, status = 400) => Object.assign(new Error(code), {status});
 function registerSites(app, deps) {
   const {readCoreDB, saveCoreDB, startSessionFromRequest, verifyCoreToken, findUserById, normalizeEmail,

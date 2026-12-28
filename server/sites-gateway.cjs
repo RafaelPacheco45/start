@@ -1,7 +1,7 @@
 'use strict';
 const http=require('node:http');
 const domain=process.env.START_SITES_DOMAIN||'autozap.log.br',port=Number(process.env.START_SITES_GATEWAY_PORT||3094);
-const reserved=new Set(['www','start','aip','api','admin','adm','portal','suporte','autobook','representantes','partner','captacao-api','fornecedor','mail','smtp','ftp','ns1','ns2','autodiscover','localhost',...String(process.env.START_SITES_RESERVED_HOSTS||'').split(',').filter(Boolean)]);
+const reserved=new Set(['www','start','aip','api','admin','adm','portal','suporte','autobook','representantes','partner','captacao-api','fornecedor','mail','smtp','ftp','ns1','ns2','autodiscover','localhost','cadeiras','declaracao','discord','equipe','fundador','gestao','investimentos','socio','status','xn--comunicao-s2a7b',...String(process.env.START_SITES_RESERVED_HOSTS||'').split(',').filter(Boolean)]);
 function handler(req,res){
   const host=String(req.headers.host||'').split(':')[0].toLowerCase(),suffix='.'+domain;
   const slug=host.endsWith(suffix)?host.slice(0,-suffix.length):'';

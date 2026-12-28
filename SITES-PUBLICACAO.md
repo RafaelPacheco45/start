@@ -29,12 +29,14 @@ O gateway atende somente GET/HEAD na raiz de subdomínios válidos e encaminha e
 
 O adaptador está instalado no backend central e o gateway `autozap-start-sites` está registrado no PM2. O túnel recebeu o encaminhamento curinga preservando os quatro encaminhamentos existentes. A API pública `/start/sites/pricing` funciona.
 
-**O registro DNS curinga ainda não foi criado:** o certificado local permite DNS somente de outra zona; o token de imagens não dá acesso ao DNS AutoZap. Enquanto isso, a publicação retorna um link funcional `https://start.autozap.log.br/loja.html?loja=loja-<id>`. Não se anunciam subdomínios como ativos antes de confirmar DNS e HTTPS.
+**O registro DNS curinga foi criado e ativado em 28/12/2026.** A conta foi acessada pelo perfil Google já salvo no navegador. O painel confirmou plano Free, inicialmente com 37 de 200 registros e depois com 38 de 200. A cópia dos 37 registros anteriores foi validada e preservada em `validation/dns-before-wildcard-20261228.bind.txt`.
 
-Após obter autorização para a zona correta:
+DNS público, HTTPS com certificado válido e o gateway foram verificados antes de ativar `START_SITES_WILDCARD_READY=true`. Novas publicações retornam `https://loja-<id>.autozap.log.br/`. Os links anteriores `https://start.autozap.log.br/loja.html?loja=loja-<id>` continuam disponíveis. Todos os nomes de serviços identificados no inventário DNS foram reservados no backend e no gateway, incluindo os sites institucionais que não usam o túnel.
+
+Para reprovisionar a configuração em manutenção futura:
 
 1. Executar `python tools/provision-sites-dns.py`. Usa o certificado existente ou `CLOUDFLARE_API_TOKEN` do ambiente, sem imprimir/gravar o segredo. O script guarda o inventário anterior e não sobrescreve um curinga conflitante.
-2. Revisar os nomes existentes em `validation/sites-reserved-hosts.json` e acrescentar os serviços à variável `START_SITES_RESERVED_HOSTS` e à configuração do gateway antes de liberar nomes personalizados.
+2. Revisar os nomes existentes em `validation/sites-reserved-hosts.json` e acrescentar novos serviços à variável `START_SITES_RESERVED_HOSTS` e à configuração do gateway antes de liberar nomes personalizados. Os 19 nomes encontrados nesta implantação já estão incluídos nas listas padrão.
 3. Executar `tools/activate-sites-wildcard.py` no Axion. Ele exige resolução pública, TLS válido e identificação do gateway antes de ativar as URLs por subdomínio.
 
 O script `tools/install-sites.py` cria backup privado de código, ambiente e banco antes de alterar o servidor. Não se restaura um banco antigo durante rollback de código, para preservar novos cadastros e pedidos.
@@ -45,4 +47,4 @@ Os usuários e as lojas usam o banco central existente (`db.json`) com gravaçã
 
 Testes: `node --test server/sites.test.cjs server/sites-gateway.test.cjs`, `python tools/verify-sites-browser.py` e `python tools/verify-sites-production.py`. O último cria somente uma conta e loja QA identificadas para posterior limpeza. Resultados e imagens ficam em `validation/`, ignorado no Git.
 
-Os testes cobrem isolamento de proprietários, publicação, preservação de identidade/produtos, conta central, comissão zero, licença, expiração, preços no servidor e indisponibilidade de checkout. Não confirmam uma cobrança real, recebimento de vendas, geração de nova logo pelo provedor ou aprovação de uma rede de anúncios.
+Os testes cobrem isolamento de proprietários, publicação, preservação de identidade/produtos, conta central, comissão zero, licença, expiração, preços no servidor e indisponibilidade de checkout. `tools/verify-sites-public-browser.py` exercita cadastro, publicação, vitrine, carrinho e login em outra sessão contra a interface pública; com o curinga ativo, a vitrine é aberta no subdomínio retornado pelo backend. Não confirmam uma cobrança real, recebimento de vendas, geração de nova logo pelo provedor ou aprovação de uma rede de anúncios.
