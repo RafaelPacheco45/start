@@ -9,7 +9,7 @@
       let pending=false,orders=[];
       const subtotal=items.reduce((sum,p)=>sum+p.cents*p.quantity,0);
       const field=(name,label,type='text',extra='')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" '+extra+' required></label>';
-      dialog.innerHTML='<header class="checkout-header"><div><span class="checkout-brand">Auto<strong>Zap</strong> <em>Start</em></span><h2>'+(history?'Meus pedidos':'Prepare seu pedido')+'</h2></div><button type="button" data-close aria-label="Fechar checkout">×</button></header><div data-checkout-content></div>';
+      dialog.innerHTML='<header class="checkout-header"><div><span class="checkout-brand">AutoZap Start</span><h2>'+(history?'Meus pedidos':'Prepare seu pedido')+'</h2></div><button type="button" data-close aria-label="Fechar checkout">×</button></header><div data-checkout-content></div>';
       document.body.appendChild(dialog);
       const content=dialog.querySelector('[data-checkout-content]');
       function status(text){const el=dialog.querySelector('[data-checkout-status]');if(el)el.textContent=text;}
