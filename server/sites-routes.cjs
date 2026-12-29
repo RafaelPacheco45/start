@@ -105,9 +105,11 @@ function registerSites(app, deps) {
     const signature=crypto.createHash('sha256').update(JSON.stringify(draft.products)).digest('hex');
     if(site){
       const products=site.draft.products;
+      const contentKeys=['heroTitle','heroEmphasis','heroSubtitle','heroImage','openingHours','servicesEnabled','services'];
+      const customizedContent=Object.fromEntries(contentKeys.filter(key=>site.draft[key]!==undefined).map(key=>[key,site.draft[key]]));
       site.selectionPending=site.selectionSignature!==signature;
       if(req.body.syncSelection===true){site.selectionSignature=signature;site.selectionPending=false;}
-      site=saveDraft(req,db,c,{...site.draft,...draft,slug:site.slug,whatsapp:site.draft.whatsapp||draft.whatsapp,email:site.draft.email||draft.email,
+      site=saveDraft(req,db,c,{...site.draft,...draft,...customizedContent,slug:site.slug,whatsapp:site.draft.whatsapp||draft.whatsapp,email:site.draft.email||draft.email,
         logo:draft.logo||site.draft.logo,products:req.body.syncSelection===true?draft.products:products},site);
     }else{site=saveDraft(req,db,c,draft);site.selectionSignature=signature;saveCoreDB(db);}
     res.json({ok:true,site:view(site,db)});
