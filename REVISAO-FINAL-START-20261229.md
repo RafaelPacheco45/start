@@ -63,4 +63,5 @@ Na primeira passagem, uma imagem de teste acima do limite de tamanho foi descart
 - A composição ocorre apenas durante a exportação, sem novas chamadas de geração e sem aumentar o projeto armazenado.
 - Simulada falha de rede ao carregar a foto de uma aplicação: o download informa o erro, libera o botão e funciona ao tentar novamente.
 - Validado o retorno de limite de imagens sem perder as escolhas do questionário.
-- Nenhuma exceção JavaScript nos cenários aprovados. A entrada pública passa a usar `start-platform-45` e o script atualizado possui nova versão de cache.
+- Nenhuma exceção JavaScript nos cenários aprovados. A entrada pública passa a usar `start-platform-46` e o script atualizado possui nova versão de cache vinculada ao commit da correção.
+- A verificação pública identificou uma resposta antiga do JavaScript retida no cache da CDN. A referência do script foi renovada após a publicação da correção, para que o novo endereço busque a versão atual.
