@@ -254,7 +254,24 @@
       var downloadButton = event.target.closest("[data-download]");
       if (downloadButton && builder.contains(downloadButton)) {
         event.preventDefault();
-        downloadProject(downloadButton.dataset.download);
+        if (downloadButton.disabled) return;
+        var originalLabel = downloadButton.textContent;
+        downloadButton.disabled = true;
+        downloadButton.textContent = "Preparando download…";
+        var downloadStatus = builder.querySelector('[data-download-status]');
+        if (!downloadStatus) {
+          downloadStatus = document.createElement('p');
+          downloadStatus.dataset.downloadStatus = '';
+          downloadStatus.setAttribute('role', 'status');
+          downloadButton.parentNode.after(downloadStatus);
+        }
+        downloadStatus.textContent = '';
+        downloadProject(downloadButton.dataset.download).catch(function() {
+          downloadStatus.textContent = 'Não foi possível preparar o pacote. Tente baixar novamente.';
+        }).finally(function() {
+          downloadButton.disabled = false;
+          downloadButton.textContent = originalLabel;
+        });
         return;
       }
       var actionButton = event.target.closest("[data-action]");
@@ -1398,8 +1415,50 @@
     return '<div class="summary-panel inventory-suggestion"><div class="inventory-suggestion-head"><span class="status-pill">' + escapeHtml(label) + '</span><strong>Prévia de estoque</strong><p>Fornecedor: ' + escapeHtml(suggestion.supplier) + '</p></div>' + items + '<small>' + escapeHtml(suggestion.paymentNote) + '</small></div>';
   }
 
-  function downloadProject(type) {
+  async function identityForDownload(identity) {
+    var existing = mockupsByType(identity.mockups || []);
+    var logo = await loadImageFromUrl(identity.logoPngDataUrl || identity.imageDataUrl || 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ensureLogoSvg(identity)));
+    var background = identity.imageBackground || inspectLogoBackground(logo);
+    var useDark = identity.artworkVersion ? paletteIsLight([identity.colors[0]]) : background === 'dark' || (background !== 'light' && paletteIsLight(identity.colors));
+    // Match the positions and blend modes of the four on-screen applications.
+    var positions = {
+      storefront: [0.503, 0.253, 0.51, 0],
+      tshirt: [0.635, 0.28, 0.20, 0],
+      'business-card': [0.616, 0.5975, 0.31, -6.5],
+      bag: [0.48, 0.5985, 0.34, 0]
+    };
+    var mockups = [];
+    for (var spec of mockupImageSpecs(identity)) {
+      var previous = existing[spec.type];
+      if (previous && previous.integratedLogo && previous.imageDataUrl) {
+        mockups.push(previous);
+        continue;
+      }
+      var assets = CURATED_MOCKUP_ASSETS[spec.type];
+      var photo = await loadImageFromUrl(useDark ? assets.dark : assets.light);
+      var canvas = document.createElement('canvas');
+      canvas.width = photo.naturalWidth;
+      canvas.height = photo.naturalHeight;
+      var context = canvas.getContext('2d');
+      context.drawImage(photo, 0, 0);
+      var position = positions[spec.type];
+      var size = canvas.width * position[2];
+      var scale = Math.min(size / logo.naturalWidth, size / logo.naturalHeight);
+      var width = logo.naturalWidth * scale;
+      var height = logo.naturalHeight * scale;
+      context.translate(canvas.width * position[0], canvas.height * position[1]);
+      context.rotate(position[3] * Math.PI / 180);
+      context.globalCompositeOperation = background === 'light' ? 'multiply' : background === 'dark' ? 'screen' : 'source-over';
+      context.drawImage(logo, -width / 2, -height / 2, width, height);
+      mockups.push({type: spec.type, title: spec.title, integratedLogo: true, imageDataUrl: canvas.toDataURL('image/png')});
+    }
+    // Export-only images stay out of project storage and do not consume AI quota.
+    return Object.assign({}, identity, {mockups: mockups});
+  }
+
+  async function downloadProject(type) {
     var identity = getIdentity();
+    if (type !== 'logo' && window.AutoZapBrandDownload) identity = await identityForDownload(identity);
     if(window.AutoZapBrandDownload && window.AutoZapBrandDownload.download(identity,type)) return;
     if (type === "logo") {
       if (identity.imageDataUrl) {
