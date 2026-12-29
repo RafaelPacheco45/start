@@ -564,7 +564,7 @@
   }
 
   function renderPlans() {
-    return header("Sua loja online", "A Start reuniu tudo para você.", "Sua identidade, suas mercadorias e seu site de vendas no mesmo lugar. Os ajustes ficam para depois, se você quiser.") +
+    return header("Sua loja online", "Sua loja começa a ganhar vida.", "Veja como sua marca aparece para os clientes. Ajuste os detalhes, confira os produtos e publique no seu ritmo.") +
       '<div data-automatic-site></div><div class="builder-actions"><button class="builder-secondary" type="button" data-action="back">Voltar</button><button class="builder-secondary" type="button" data-site-checkout="history">Consultar compra anterior</button><button class="builder-secondary" type="button" data-action="next">Continuar</button></div></section>';
   }
 
